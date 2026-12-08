@@ -3,6 +3,90 @@ const Subject = require("../model/subject_model");
 const HttpError = require("../utils/http_error");
 const { validationResult } = require("express-validator");
 const Exam = require("../model/exam_model");
+const UserQuestionProgress = require("../model/user_progress_model");
+const UserStats = require("../model/user_stats_model");
+
+// Cache the published count for 60s instead of counting on every request
+let cachedTotal = { value: 0, expires: 0 };
+const getTotalQuestions = async () => {
+  if (Date.now() > cachedTotal.expires) {
+    cachedTotal = {
+      value: await Question.countDocuments({ isPublished: true }),
+      expires: Date.now() + 60_000,
+    };
+  }
+  return cachedTotal.value;
+};
+
+const getQuestions = async (req, res, next) => {
+  try {
+    const { userId } = req.userData;
+    const limit = Math.min(50, Math.max(1, parseInt(req.query.limit) || 10));
+    const { cursor } = req.query; // last _id from the previous page
+
+    const filter = { isPublished: true };
+    if (cursor) filter._id = { $lt: cursor };
+
+    // Fetch limit + 1 to know if there is a next page
+    const docs = await Question.find(filter)
+      .select("-options.isCorrect -previouslyAskedIn")
+      .sort({ _id: -1 })
+      .limit(limit + 1)
+      .lean();
+
+    const hasMore = docs.length > limit;
+    const questions = hasMore ? docs.slice(0, limit) : docs;
+
+    // One query for the whole page; served by the {user, question} index
+    const [progress, stats, totalQuestions] = await Promise.all([
+      UserQuestionProgress.find({
+        user: userId,
+        question: { $in: questions.map((q) => q._id) },
+      })
+        .select("question isAnswered isSolved attempts")
+        .lean(),
+      UserStats.findOne({ user: userId }).lean(),
+      getTotalQuestions(),
+    ]);
+
+    const progressMap = new Map(
+      progress.map((p) => [p.question.toString(), p]),
+    );
+
+    const result = questions.map((q) => {
+      const p = progressMap.get(q._id.toString());
+      return {
+        ...q,
+        isAnswered: p?.isAnswered ?? false,
+        isSolved: p?.isSolved ?? false,
+        totalAttempts: p?.attempts.length ?? 0,
+        attempts: (p?.attempts ?? []).map((a) => ({
+          selectedOption: a.selectedOption.toString(),
+          isCorrect: a.isCorrect,
+          attemptedAt: a.attemptedAt,
+        })),
+        explanation: p?.isAnswered ? q.explanation : "",
+      };
+    });
+
+    res.status(200).json({
+      success: true,
+      questions: result,
+      stats: {
+        totalQuestions,
+        totalSolved: stats?.totalSolved ?? 0,
+        totalAttempted: stats?.totalAttempted ?? 0,
+      },
+      pagination: {
+        nextCursor: hasMore ? questions[questions.length - 1]._id : null,
+        hasMore,
+        limit,
+      },
+    });
+  } catch (error) {
+    next(error);
+  }
+};
 
 // CREATE MANY QUESTIONS
 const createManyQuestion = async (req, res, next) => {
@@ -18,6 +102,8 @@ const createManyQuestion = async (req, res, next) => {
     });
   }
 
+  const { userId } = req.userData;
+
   const formatQuestion = req.body.map((ques) => ({
     question: ques.question,
     options: ques.options,
@@ -26,9 +112,9 @@ const createManyQuestion = async (req, res, next) => {
     topic: ques.topic,
     difficulty: ques.difficulty,
     tags: ques.tags,
-    isPublished: false,
+    isPublished: ques.isPublished,
     previouslyAskedIn: ques.previouslyAskedIn,
-    createdBy: ques.createdBy,
+    createdBy: userId,
   }));
 
   try {
@@ -211,43 +297,84 @@ const updateQuestion = async (req, res, next) => {
   }
 };
 
-// GET ALL QUESTIONS
-const getQuestions = async (req, res, next) => {
-  const { page, limit } = req.query;
+const submitAnswer = async (req, res, next) => {
   try {
-    const currentPage = parseInt(page) || 1;
-    const pageLimit = parseInt(limit) || 10;
-    const skip = (currentPage - 1) * pageLimit;
+    const { userId } = req.userData;
+    const { questionId } = req.params;
+    const { optionId } = req.body;
 
-    const questions = await Question.find()
-      .skip(skip)
-      .limit(pageLimit)
-      .populate("subject", "name")
-      .populate("createdBy", "name")
-      .populate("previouslyAskedIn", "name year")
-      .sort({ createdAt: -1 });
+    const question = await Question.findOne({
+      _id: questionId,
+      isPublished: true,
+    })
+      .select("options explanation")
+      .lean();
+    if (!question) return next(new HttpError("Question not found", 404));
 
-    const totalQuestions = await Question.countDocuments();
+    const option = question.options.find((o) => o._id.toString() === optionId);
+    if (!option) return next(new HttpError("Invalid option", 400));
+
+    const isCorrect = option.isCorrect;
+    const now = new Date();
+
+    let previous;
+    try {
+      // Matches only if NOT solved yet; upserts on first attempt.
+      previous = await UserQuestionProgress.findOneAndUpdate(
+        { user: userId, question: questionId, isSolved: false },
+        {
+          $push: {
+            attempts: { selectedOption: optionId, isCorrect, attemptedAt: now },
+          },
+          $set: {
+            isAnswered: true,
+            ...(isCorrect && { isSolved: true, solvedAt: now }),
+          },
+        },
+        { upsert: true, returnDocument: "before" }, // returns the doc BEFORE the update (null if inserted)
+      );
+    } catch (err) {
+      // Unique index hit: a doc exists with isSolved: true
+      if (err.code === 11000) {
+        return res
+          .status(409)
+          .json({ success: false, message: "Already solved" });
+      }
+      throw err;
+    }
+
+    // Update counters exactly once per transition
+    const ops = [];
+    const statsInc = {};
+    if (!previous) statsInc.totalAttempted = 1; // first ever attempt
+    if (isCorrect) {
+      statsInc.totalSolved = 1; // first solve (guaranteed by isSolved:false filter)
+      ops.push(
+        Question.updateOne({ _id: questionId }, { $inc: { solved: 1 } }),
+      );
+    }
+    if (Object.keys(statsInc).length) {
+      ops.push(
+        UserStats.updateOne(
+          { user: userId },
+          { $inc: statsInc },
+          { upsert: true },
+        ),
+      );
+    }
+    await Promise.all(ops);
 
     res.status(200).json({
-      message: "Questions fetched successfully",
-
-      questions: questions.map((question) =>
-        question.toObject({ getters: true }),
-      ),
-      pagination: {
-        totalQuestions,
-        totalPages: Math.ceil(totalQuestions / pageLimit),
-        currentPage,
-        limit: pageLimit,
-      },
+      success: true,
+      isCorrect,
+      isSolved: isCorrect,
+      explanation: question.explanation, // revealed after any attempt, as in your list API
     });
-  } catch (err) {
-    next(err);
+  } catch (error) {
+    next(error);
   }
 };
 
-// DELETE QUESTION
 const deleteQuestion = async (req, res, next) => {
   const errors = validationResult(req);
 
@@ -320,5 +447,6 @@ module.exports = {
   deleteQuestion,
   getQuestionById,
   getQuestions,
+  submitAnswer,
   createManyQuestion,
 };

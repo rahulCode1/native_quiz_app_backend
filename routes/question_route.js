@@ -8,30 +8,48 @@ const {
   deleteQuestion,
   getQuestionById,
   createManyQuestion,
+  submitAnswer,
 } = require("../controller/question_controller");
 
 const {
   createQuestionValidator,
   questionIdValidator,
   updateQuestionValidator,
+  submitQuestionValidator,
 } = require("../middleware/validator/question_validator.js");
 
-// GET ALL QUESTIONS
-router.get("/", getQuestions);
+const authCheck = require("../middleware/auth/auth_check.js");
 
-// CREATE MANY QUESTIONS
-router.post("/many", createManyQuestion);
+// GET ALL QUESTIONS
+router.get("/", authCheck, getQuestions);
 
 // CREATE QUESTION
-router.post("/", createQuestionValidator, createQuestion);
+router.post("/", createQuestionValidator, authCheck, createQuestion);
+
+// CREATE MANY QUESTIONS
+router.post("/many", authCheck, createManyQuestion);
+
+// SUBMIT ANSWER
+router.post(
+  "/submit/:questionId",
+  submitQuestionValidator,
+  authCheck,
+  submitAnswer,
+);
+
 
 // GET QUESTION BY ID
-router.get("/:questionId", questionIdValidator, getQuestionById);
+router.get("/:questionId", questionIdValidator, authCheck, getQuestionById);
 
 // UPDATE QUESTION
-router.patch("/:questionId", updateQuestionValidator, updateQuestion);
+router.patch(
+  "/:questionId",
+  updateQuestionValidator,
+  authCheck,
+  updateQuestion,
+);
 
 // DELETE QUESTION
-router.delete("/:questionId", questionIdValidator, deleteQuestion);
+router.delete("/:questionId", questionIdValidator, authCheck, deleteQuestion);
 
 module.exports = router;

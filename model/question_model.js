@@ -12,10 +12,6 @@ const optionSchema = new mongoose.Schema(
       type: Boolean,
       default: false,
     },
-    isAnswered: {
-      type: Boolean,
-      default: false,
-    },
   },
   {
     _id: true,
@@ -107,6 +103,12 @@ const questionSchema = new mongoose.Schema(
     timestamps: true,
   },
 );
+
+questionSchema.index({
+  isPublished: 1,
+  createdAt: -1,
+  _id: -1,
+});
 
 const Question = mongoose.model("Question", questionSchema);
 
