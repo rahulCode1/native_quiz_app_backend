@@ -1,6 +1,6 @@
 const mongoose = require("mongoose");
 
-const URI = process.env.MONGODB;
+const URI = process.env.MONGO_URI;
 
 const initialize_db = async () => {
   await mongoose

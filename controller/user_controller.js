@@ -1,116 +1,69 @@
 const User = require("../model/user_model");
 const HttpError = require("../utils/http_error");
-const { validationResult } = require("express-validator");
-const jwt = require("jsonwebtoken");
 
-// SIGNUP USER
-const signup = async (req, res, next) => {
-  const errors = validationResult(req);
-
-  if (!errors.isEmpty()) {
-    return res.status(400).json({
-      message: "Validation failed",
-      errors: errors.array().map((error) => ({
-        field: error.path,
-        message: error.msg,
-      })),
-    });
-  }
-
-  const { name, email } = req.body;
-
+// GET MY PROFILE
+const getMyProfile = async (req, res, next) => {
   try {
-    const existingUser = await User.findOne({ email });
-
-    if (existingUser) {
-      return next(new HttpError("Email already registered", 409));
-    }
-
-    const user = new User({
-      name,
-      email,
-    });
-
-    await user.save();
-
-    const token = jwt.sign(
-      {
-        userId: user.id,
-        email: user.email,
-        role: user.role,
-      },
-      process.env.JWT_SECRET,
-      { expiresIn: "3d" }
+    const user = await User.findById(req.userData.userId).select(
+      "phone name email",
     );
 
-    res.status(201).json({
-      message: "Account created successfully",
-      token,
-      user: {
-        id: user.id,
-        name: user.name,
-        email: user.email,
-        role: user.role,
-      },
-    });
-  } catch (err) {
-    if (err.code === 11000) {
-      return next(new HttpError("Email already registered", 409));
+    if (!user) {
+      return next(new HttpError(404, "User not found"));
     }
 
+    res.json(user);
+  } catch (err) {
     next(err);
   }
 };
 
-// LOGIN USER
-const login = async (req, res, next) => {
-  const errors = validationResult(req);
-
-  if (!errors.isEmpty()) {
-    return res.status(400).json({
-      message: "Validation failed",
-      errors: errors.array().map((error) => ({
-        field: error.path,
-        message: error.msg,
-      })),
-    });
-  }
-
-  const { email } = req.body;
-
+// UPDATE MY PROFILE
+const saveUser = async (req, res, next) => {
   try {
-    const user = await User.findOne({ email });
+    const { name, email } = req.body || {};
 
-    if (!user) {
-      return next(new HttpError("User not found. Please signup.", 404));
+    if (typeof name !== "string" || !name.trim()) {
+      return next(new HttpError(400, "Name is required"));
     }
 
-    const token = jwt.sign(
-      {
-        userId: user.id,
-        email: user.email,
-        role: user.role,
-      },
-      process.env.JWT_SECRET,
-      { expiresIn: "3d" }
-    );
+    if (
+      email !== undefined &&
+      email !== null &&
+      (typeof email !== "string" ||
+        !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim()))
+    ) {
+      return next(new HttpError(400, "Enter a valid email"));
+    }
 
-    res.status(200).json({
-      message: "Login successful",
-      token,
-      user: {
-        id: user.id,
-        name: user.name,
-        email: user.email,
-        role: user.role,
+    const update = {
+      name: name.trim(),
+    };
+
+    if (email !== undefined) {
+      update.email = email ? email.trim().toLowerCase() : null;
+    }
+
+    const user = await User.findByIdAndUpdate(
+      req.userData.userId,
+      { $set: update },
+      {
+        new: true,
+        runValidators: true,
       },
-    });
+    ).select("phone name email");
+
+    if (!user) {
+      return next(new HttpError(404, "User not found"));
+    }
+
+    res.json(user);
   } catch (err) {
     next(err);
   }
 };
 
 module.exports = {
-  signup,
-  login,
+  getMyProfile,
+  saveUser,
 };

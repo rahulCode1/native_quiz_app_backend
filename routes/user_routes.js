@@ -1,17 +1,14 @@
 const express = require("express");
 const router = express.Router();
 
-const { signup, login } = require("../controller/user_controller");
+const { getMyProfile, saveUser } = require("../controller/user_controller");
 
-const {
-  signupValidator,
-  loginValidator,
-} = require("../middleware/validator/user_validator.js");
+const authCheck = require("../middleware/auth/auth_check");
 
-// SIGNUP
-router.post("/signup", signupValidator, signup);
+// GET PROFILE
+router.get("/me", authCheck, getMyProfile);
 
-// LOGIN
-router.post("/login", loginValidator, login);
+// UPDATE PROFILE
+router.put("/me", authCheck, saveUser);
 
 module.exports = router;

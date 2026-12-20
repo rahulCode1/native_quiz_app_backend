@@ -4,15 +4,21 @@ const userSchema = new mongoose.Schema(
   {
     name: {
       type: String,
-      required: true,
       trim: true,
+      default: "",
     },
 
     email: {
       type: String,
+      lowercase: true,
+      trim: true,
+      default: null,
+    },
+
+    phone: {
+      type: String,
       required: true,
       unique: true,
-      lowercase: true,
       trim: true,
     },
 
@@ -22,10 +28,6 @@ const userSchema = new mongoose.Schema(
       default: "user",
     },
 
-    avatar: {
-      type: String,
-      default: "",
-    },
   },
   {
     timestamps: true,
@@ -34,4 +36,4 @@ const userSchema = new mongoose.Schema(
 
 const User = mongoose.model("User", userSchema);
 
-module.exports = User
+module.exports = User;
