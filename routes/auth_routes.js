@@ -1,39 +1,12 @@
 const express = require("express");
 const router = express.Router();
 
+const { userSignin } = require("../controller/auth_controller");
+const { authLimiter } = require("../middleware/rate-limit/rate_limit");
 const {
-  checkPhone,
-  handleSendOtp,
-  verifyOtp,
-  getNewToken,
-  logOut,
-} = require("../controller/auth_controller");
+  googleSigninValidator,
+} = require("../middleware/validator/auth_validator");
 
-const {
-  perIp,
-  onePerMinute,
-  fivePerHour,
-} = require("../middleware/auth/limit");
-
-const authCheck = require("../middleware/auth/auth_check");
-
-// SEND OTP
-router.post(
-  "/send-otp",
-  perIp,
-  checkPhone,
-  onePerMinute,
-  fivePerHour,
-  handleSendOtp,
-);
-
-// VERIFY OTP
-router.post("/verify-otp", perIp, checkPhone, verifyOtp);
-
-// REFRESH TOKEN
-router.post("/refresh", perIp, getNewToken);
-
-// LOGOUT
-router.post("/logout", authCheck, logOut);
+router.post("/google", authLimiter, googleSigninValidator, userSignin);
 
 module.exports = router;

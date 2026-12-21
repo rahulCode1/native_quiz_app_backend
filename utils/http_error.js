@@ -1,6 +1,9 @@
 class HttpError extends Error {
-  constructor(message, statusCode) {
-    (super(message), (this.statusCode = statusCode));
+  constructor(message, statusCode = 500) {
+    super(message);
+
+    this.statusCode = statusCode;
+    this.name = "HttpError";
   }
 }
 

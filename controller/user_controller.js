@@ -1,69 +1,52 @@
 const User = require("../model/user_model");
-const HttpError = require("../utils/http_error");
+const formatUser = require("../utils/format_user.js");
+const HttpError = require("../utils/http_error.js");
 
-// GET MY PROFILE
-const getMyProfile = async (req, res, next) => {
+const verifyLogin = async (req, res, next) => {
   try {
-    const user = await User.findById(req.userData.userId).select(
-      "phone name email",
-    );
-
+    const { userId } = req.userData;
+    const user = await User.findById(userId);
     if (!user) {
-      return next(new HttpError(404, "User not found"));
+      return next(new HttpError("User not found.", 404));
     }
-
-    res.json(user);
-  } catch (err) {
-    next(err);
+    return res.status(200).json({ user: formatUser(user) });
+  } catch (error) {
+    console.error("GetMe Error:", error.message);
+    next(error);
   }
 };
 
 // UPDATE MY PROFILE
 const saveUser = async (req, res, next) => {
   try {
-    const { name, email } = req.body || {};
+    const { name } = req.body || {};
+    const { userId } = req.userData;
 
     if (typeof name !== "string" || !name.trim()) {
-      return next(new HttpError(400, "Name is required"));
+      return next(new HttpError( "Name is required", 400));
     }
 
-    if (
-      email !== undefined &&
-      email !== null &&
-      (typeof email !== "string" ||
-        !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim()))
-    ) {
-      return next(new HttpError(400, "Enter a valid email"));
-    }
-
-    const update = {
-      name: name.trim(),
-    };
-
-    if (email !== undefined) {
-      update.email = email ? email.trim().toLowerCase() : null;
-    }
-
+   
     const user = await User.findByIdAndUpdate(
-      req.userData.userId,
-      { $set: update },
+      userId,
+      { $set: { name: name.trim() } },
       {
         new: true,
         runValidators: true,
       },
-    ).select("phone name email");
+    );
 
     if (!user) {
-      return next(new HttpError(404, "User not found"));
+      return next(new HttpError("User not found", 404));
     }
 
-    res.json(user);
+    return res.status(200).json({
+      message: "Profile updated successfully",
+      user: formatUser(user),
+    });
   } catch (err) {
     next(err);
   }
 };
 
-module.exports = {
-  getMyProfile,
-  saveUser,
-};
+module.exports = { verifyLogin, saveUser };

@@ -2,6 +2,11 @@ const mongoose = require("mongoose");
 
 const userSchema = new mongoose.Schema(
   {
+    googleId: {
+      type: String,
+      required: true,
+      unique: true,
+    },
     name: {
       type: String,
       trim: true,
@@ -17,9 +22,8 @@ const userSchema = new mongoose.Schema(
 
     phone: {
       type: String,
-      required: true,
-      unique: true,
       trim: true,
+      default: null,
     },
 
     role: {
@@ -27,10 +31,23 @@ const userSchema = new mongoose.Schema(
       enum: ["user", "admin"],
       default: "user",
     },
-
+    avatar: {
+      type: String,
+      default: "",
+    },
   },
   {
     timestamps: true,
+  },
+);
+
+userSchema.index(
+  { phone: 1 },
+  {
+    unique: true,
+    partialFilterExpression: {
+      phone: { $type: "string" },
+    },
   },
 );
 
