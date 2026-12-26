@@ -106,7 +106,6 @@ const questionSchema = new mongoose.Schema(
 
 questionSchema.index({
   isPublished: 1,
-  createdAt: -1,
   _id: -1,
 });
 

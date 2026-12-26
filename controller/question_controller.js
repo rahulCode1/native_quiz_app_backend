@@ -21,6 +21,9 @@ const getTotalQuestions = async () => {
 const getQuestions = async (req, res, next) => {
   try {
     const { userId } = req.userData;
+
+    console.log(req.query)
+
     const limit = Math.min(50, Math.max(1, parseInt(req.query.limit) || 10));
     const { cursor } = req.query; // last _id from the previous page
 
@@ -177,6 +180,7 @@ const createQuestion = async (req, res, next) => {
       );
     }
 
+    
     // CREATE QUESTION
     const newQuestion = new Question({
       question,
@@ -186,7 +190,7 @@ const createQuestion = async (req, res, next) => {
       topic,
       difficulty,
       tags,
-      createdBy: "6ae852f42477e637aa44c1cb",
+      createdBy: "6b2e624ad83ca295661d778f",
       isPublished,
       previouslyAskedIn,
     });

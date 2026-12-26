@@ -24,7 +24,7 @@ const authCheck = require("../middleware/auth/auth_check.js");
 router.get("/", authCheck, getQuestions);
 
 // CREATE QUESTION
-router.post("/", createQuestionValidator, authCheck, createQuestion);
+router.post("/", createQuestionValidator,  createQuestion);
 
 // CREATE MANY QUESTIONS
 router.post("/many", authCheck, createManyQuestion);
